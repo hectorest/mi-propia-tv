@@ -151,6 +151,96 @@ async function runPlayer() {
   Script.complete();
 }
 
+// ---------- Diagnóstico de cortes ----------
+// Imita a un reproductor: pide la lista del canal cada pocos segundos con el mismo token y apunta
+// qué responde el servidor, para ver en qué momento y por qué deja de servir el directo.
+const IPHONE_ACM = 'AppleCoreMedia/1.0.0.22H31 (iPhone; U; CPU OS 18_7 like Mac OS X; es_es)';
+
+function maskUrl(u) {
+  return String(u)
+    .replace(/\/[A-Za-z0-9_\-=.%]{20,}/g, '/TOKEN')
+    .replace(/([?&][^=]+=)[^&]{12,}/g, '$1TOKEN');
+}
+
+async function getPlaylist(u, ua) {
+  const req = new Request(u);
+  req.headers = { 'User-Agent': ua };
+  req.timeoutInterval = 10;
+  let finalUrl = u;
+  req.onRedirect = (next) => { finalUrl = next.url; return next; };
+  let text = '';
+  try { text = await req.loadString(); } catch (e) { return { code: 'ERR ' + e, text: '' }; }
+  return { code: (req.response || {}).statusCode, text, finalUrl };
+}
+
+function summarize(text, base) {
+  if (!text || !text.startsWith('#EXTM3U')) return 'no es m3u8' + (text ? ': ' + text.slice(0, 60).replace(/\s+/g, ' ') : '');
+  const seq = (text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/) || [])[1];
+  const segs = text.split(/\r?\n/).filter((l) => l && !l.startsWith('#'));
+  const master = /#EXT-X-STREAM-INF/.test(text);
+  const end = /#EXT-X-ENDLIST/.test(text) ? ' ENDLIST' : '';
+  return `${master ? 'maestra' : 'seq=' + seq} trozos=${segs.length}${end}` + (segs[0] ? ` 1º=${maskUrl(absolute(segs[0], base))}` : '');
+}
+
+async function pollTest(title, firstUa, ua, rounds, report) {
+  report.push(`\n== ${title} ==`);
+  let tokenUrl;
+  try { tokenUrl = await resolveWithRetry(url, 3); }
+  catch (e) { report.push('No se obtuvo token: ' + e.message); return; }
+  report.push('Token: ' + maskUrl(tokenUrl));
+  const t0 = Date.now();
+  let playlistUrl = tokenUrl;
+  if (firstUa) {
+    const r = await getPlaylist(tokenUrl, firstUa);
+    report.push(`  t=0s [${firstUa.slice(0, 18)}] ${r.code} ${summarize(r.text, r.finalUrl)}`);
+  }
+  for (let i = 0; i < rounds; i++) {
+    const r = await getPlaylist(playlistUrl, ua);
+    let line = `  t=${Math.round((Date.now() - t0) / 1000)}s ${r.code} ${summarize(r.text, r.finalUrl || playlistUrl)}`;
+    // Si es una lista maestra, sigue la variante como haría el reproductor.
+    if (r.text && /#EXT-X-STREAM-INF/.test(r.text)) {
+      const v = r.text.split(/\r?\n/).find((l) => l && !l.startsWith('#'));
+      if (v) { playlistUrl = absolute(v, r.finalUrl || playlistUrl); line += ' → variante'; }
+    }
+    // En la primera vuelta, comprueba también que un trozo de vídeo se descarga.
+    if (i === 1 && r.text) {
+      const seg = r.text.split(/\r?\n/).filter((l) => l && !l.startsWith('#')).pop();
+      if (seg && !/\.m3u8/i.test(seg)) {
+        const sr = new Request(absolute(seg, r.finalUrl || playlistUrl));
+        sr.headers = { 'User-Agent': ua }; sr.timeoutInterval = 10;
+        try { const d = await sr.load(); line += ` | trozo ${(sr.response || {}).statusCode} ${d ? Math.round(d.length / 1024) + 'KB' : ''}`; }
+        catch (e) { line += ' | trozo ERR'; }
+      }
+    }
+    report.push(line);
+    await sleep(4000);
+  }
+}
+
+async function runDiag() {
+  const a = new Alert();
+  a.title = 'Diagnóstico de cortes';
+  a.message = 'Tardará unos 2 minutos. No cierres Scriptable ni bloquees el iPhone, y no reproduzcas nada en otros dispositivos mientras tanto.';
+  a.addAction('Empezar'); a.addCancelAction('Cancelar');
+  if ((await a.presentAlert()) === -1) { Script.complete(); return; }
+
+  const report = [`Diagnóstico Mi TV — ${new Date().toISOString()}`, `Canal: ${name}`];
+  await pollTest('A · firma corta de reproductor, cada 4 s', null, UA, 9, report);
+  await sleep(8000);
+  await pollTest('B · firma completa de iPhone (como el visor)', null, IPHONE_ACM, 9, report);
+  await sleep(8000);
+  await pollTest('C · primero como navegador, luego reproductor (como Safari)', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)', IPHONE_ACM, 6, report);
+
+  const text = report.join('\n');
+  Pasteboard.copy(text);
+  const done = new Alert();
+  done.title = 'Informe copiado';
+  done.message = 'Pégalo en la conversación.\n\n' + text.slice(0, 1500);
+  done.addAction('Vale');
+  await done.presentAlert();
+  Script.complete();
+}
+
 async function runSafari() {
   try { Safari.open(await resolveToken(url)); }
   catch (e) { await alert(`No se pudo abrir el canal: ${e.message}.`); }
@@ -162,6 +252,8 @@ if (!url) {
   Script.complete();
 } else if (mode === 'safari') {
   await runSafari();
+} else if (mode === 'diag') {
+  await runDiag();
 } else {
   await runPlayer();
 }

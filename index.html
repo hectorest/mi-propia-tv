@@ -666,6 +666,7 @@
       <div class="epg" id="epg"><div class="spinner" style="padding:8px">Cargando guía…</div></div>
       <button class="btn primary" data-sheet="scriptable">▶ Ver (Scriptable)</button>
       <button class="btn" data-sheet="scriptable-safari">Scriptable → Safari</button>
+      <button class="btn" data-sheet="diag">🩺 Diagnosticar cortes (Scriptable)</button>
       <button class="btn" data-sheet="tab">Abrir directamente en Safari</button>
       <button class="btn" data-sheet="vlc">Abrir en VLC</button>
       <button class="btn" data-sheet="copy">Copiar URL del stream</button>
@@ -700,6 +701,7 @@
     const act = b.dataset.sheet;
     if (act === 'close') return closeSheet();
     if (act === 'scriptable' || act === 'scriptable-safari') { play(ch, act); return closeSheet(); }
+    if (act === 'diag') { location.href = scriptableUrl(streamUrl(ch.stream_id), ch.name, 'diag'); return closeSheet(); }
     if (act === 'tab') { play(ch, 'tab'); return closeSheet(); }
     if (act === 'vlc') { play(ch, 'vlc'); return closeSheet(); }
     if (act === 'fav') { toggleFav(ch); closeSheet(); return render(); }
