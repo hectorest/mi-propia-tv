@@ -330,7 +330,8 @@
     return m ? { prefix: m[1], ext: (m[3] || '').slice(1), query: m[4] || '', sampleId: m[2] } : null;
   }
   const vlcUrl = (url) => 'vlc-x-callback://x-callback-url/stream?url=' + encodeURIComponent(url);
-  const scriptableUrl = (url) => `scriptable:///run/${encodeURIComponent(S.cfg.scriptName || 'MiTV')}?url=${encodeURIComponent(url)}`;
+  const scriptableUrl = (url, name, mode) => `scriptable:///run/${encodeURIComponent(S.cfg.scriptName || 'MiTV')}?url=${encodeURIComponent(url)}`
+    + (name ? `&name=${encodeURIComponent(name)}` : '') + (mode ? `&mode=${mode}` : '');
 
   function addRecent(ch) {
     S.recent = [slim(ch)].concat(S.recent.filter((c) => String(c.stream_id) !== String(ch.stream_id))).slice(0, 12);
@@ -341,7 +342,8 @@
   function play(ch, mode = S.cfg.mode) {
     const url = streamUrl(ch.stream_id);
     addRecent(ch);
-    if (mode === 'scriptable') { location.href = scriptableUrl(url); return; }
+    if (mode === 'scriptable') { location.href = scriptableUrl(url, ch.name); return; }
+    if (mode === 'scriptable-safari') { location.href = scriptableUrl(url, ch.name, 'safari'); return; }
     if (mode === 'vlc') { location.href = vlcUrl(url); return; }
     if (mode === 'same') { location.href = url; return; }
     const w = window.open(url, '_blank');
@@ -400,8 +402,8 @@
     if (S.favs.length) html += channelList(S.favs, { showNum: false });
     else html += `<div class="empty">Aún no tienes favoritos.<br>Pulsa ☆ en cualquier canal para añadirlo aquí.</div>`;
     if (S.recent.length) html += '<h3>Vistos recientemente</h3>' + channelList(S.recent, { showNum: false });
-    html += S.cfg.mode === 'scriptable'
-      ? `<div class="tip"><b>Cómo verlo en la tele:</b> toca un canal; Scriptable se abrirá un instante y el canal aparecerá en Safari. Allí pulsa el icono de AirPlay (▭ con triángulo) y elige tu tele. ¿Primera vez? Configura Scriptable en Ajustes.</div>`
+    html += S.cfg.mode.startsWith('scriptable')
+      ? `<div class="tip"><b>Cómo verlo en la tele:</b> toca un canal y se abrirá en el visor de Scriptable. Pulsa el icono de AirPlay (▭ con triángulo) del reproductor y elige tu tele. Si la imagen se para, el visor renueva el token solo. ¿Primera vez? Configura Scriptable en Ajustes.</div>`
       : `<div class="tip"><b>Cómo verlo en la tele:</b> toca un canal y se abrirá en el reproductor de Safari. Allí pulsa el icono de AirPlay (▭ con triángulo) y elige tu tele.</div>`;
     if (!navigator.standalone) html += `<div class="tip"><b>Instálala:</b> en Safari pulsa Compartir → «Añadir a pantalla de inicio» para tenerla como una app.</div>`;
     c.innerHTML = html;
@@ -489,7 +491,8 @@
       <div class="card">
         <label for="sMode">Abrir los canales en</label>
         <select id="sMode" class="field">
-          <option value="scriptable">Scriptable → Safari (recomendado)</option>
+          <option value="scriptable">Scriptable: reproductor propio (recomendado)</option>
+          <option value="scriptable-safari">Scriptable → Safari (anterior)</option>
           <option value="tab">Safari (nueva pestaña)</option>
           <option value="same">Safari (misma pestaña)</option>
           <option value="vlc">App VLC</option>
@@ -511,7 +514,8 @@
 
       <h3>Scriptable</h3>
       <div class="card">
-        <div class="note" style="text-align:left;margin:0 0 10px">Tu proveedor solo entrega el vídeo a reproductores, no a navegadores. Scriptable pide el canal como reproductor desde tu iPhone y abre en Safari la dirección final, ya lista para AirPlay.</div>
+        <div class="note" style="text-align:left;margin:0 0 10px">Tu proveedor solo entrega el vídeo a reproductores, no a navegadores. Scriptable pide el canal como reproductor desde tu iPhone, lo reproduce en su propio visor (con AirPlay) y, si se corta, renueva el token solo.</div>
+        <div class="note" style="text-align:left;margin:0 0 10px;color:var(--star)">¿Ya tenías el script? Cópialo otra vez y reemplaza el código en Scriptable: la versión 2 es la que evita los cortes.</div>
         <ol class="note" style="text-align:left;padding-left:18px;margin:0 0 12px">
           <li>Instala <b>Scriptable</b> (gratis) desde la App Store.</li>
           <li>Pulsa «Copiar script» aquí abajo.</li>
@@ -660,7 +664,8 @@
     p.innerHTML = `
       <h2>${esc(ch.name)}</h2>
       <div class="epg" id="epg"><div class="spinner" style="padding:8px">Cargando guía…</div></div>
-      <button class="btn primary" data-sheet="scriptable">▶ Ver (Scriptable → Safari)</button>
+      <button class="btn primary" data-sheet="scriptable">▶ Ver (Scriptable)</button>
+      <button class="btn" data-sheet="scriptable-safari">Scriptable → Safari</button>
       <button class="btn" data-sheet="tab">Abrir directamente en Safari</button>
       <button class="btn" data-sheet="vlc">Abrir en VLC</button>
       <button class="btn" data-sheet="copy">Copiar URL del stream</button>
@@ -694,7 +699,7 @@
     if (!ch) return closeSheet();
     const act = b.dataset.sheet;
     if (act === 'close') return closeSheet();
-    if (act === 'scriptable') { play(ch, 'scriptable'); return closeSheet(); }
+    if (act === 'scriptable' || act === 'scriptable-safari') { play(ch, act); return closeSheet(); }
     if (act === 'tab') { play(ch, 'tab'); return closeSheet(); }
     if (act === 'vlc') { play(ch, 'vlc'); return closeSheet(); }
     if (act === 'fav') { toggleFav(ch); closeSheet(); return render(); }
